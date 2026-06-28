@@ -17,6 +17,10 @@
   - Project URL: `https://mdmfbgrxtbsyysofzfrq.supabase.co`
   - Publishable/anon key 已由用户提供，允许用于前端浏览器连接。
   - 禁止在前端或仓库中写入 Supabase `service_role key`、数据库密码、个人登录密码。
+- **Confirmed GitHub Repository**:
+  - Repository URL: `https://github.com/JialinWan000/find-a-job`
+  - Local branch: `main`
+  - Push status: 初始代码已推送到 `origin/main`。
 - **In-Scope**:
   - 引入云数据库保存投递记录。
   - 保持当前表单字段：企业名称、岗位名称、投递链接、投递日期、当前状态、备注。
