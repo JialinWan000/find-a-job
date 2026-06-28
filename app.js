@@ -31,6 +31,7 @@ const supabaseClient = supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFI
 
 let currentUser = null;
 let records = [];
+let authPollTimer = null;
 
 init();
 
@@ -45,6 +46,12 @@ statusFilter.addEventListener("change", render);
 exportBtn.addEventListener("click", exportCsv);
 loginBtn.addEventListener("click", signInWithEmail);
 logoutBtn.addEventListener("click", signOut);
+window.addEventListener("focus", getSession);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    getSession();
+  }
+});
 
 emailInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
@@ -128,9 +135,11 @@ async function signInWithEmail() {
   }
 
   showAuthMessage("登录链接已发送，请打开邮箱完成登录。", "success");
+  startAuthPolling();
 }
 
 async function signOut() {
+  stopAuthPolling();
   const { error } = await supabaseClient.auth.signOut();
   if (error) {
     setSyncStatus(error.message, "error");
@@ -143,6 +152,25 @@ async function signOut() {
   updateAuthView();
   render();
   setSyncStatus("已退出登录");
+}
+
+function startAuthPolling() {
+  stopAuthPolling();
+  authPollTimer = window.setInterval(async () => {
+    if (currentUser) {
+      stopAuthPolling();
+      return;
+    }
+
+    await getSession();
+  }, 3000);
+}
+
+function stopAuthPolling() {
+  if (authPollTimer) {
+    window.clearInterval(authPollTimer);
+    authPollTimer = null;
+  }
 }
 
 async function loadCloudRecords() {
