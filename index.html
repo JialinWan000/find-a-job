@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>秋招投递管理系统</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div>
+        <p class="eyebrow">研二秋招投递台账</p>
+        <h1>秋招投递管理系统</h1>
+        <p class="subtitle">集中记录企业、岗位、投递链接、日期和当前进度。</p>
+      </div>
+      <div class="header-actions">
+        <span class="sync-status" id="syncStatus">等待登录</span>
+        <button class="ghost-action hidden" id="logoutBtn" type="button">退出登录</button>
+        <button class="primary-action" id="exportBtn" type="button">导出 CSV</button>
+      </div>
+    </header>
+
+    <section class="auth-panel" id="authPanel" aria-labelledby="authTitle">
+      <div>
+        <h2 id="authTitle">邮箱登录</h2>
+        <p id="userEmail">输入邮箱后，Supabase 会发送登录链接。登录后即可在电脑和手机同步投递记录。</p>
+      </div>
+      <div class="auth-form">
+        <input id="emailInput" type="email" placeholder="your-email@example.com" autocomplete="email" />
+        <button class="primary-action" id="loginBtn" type="button">发送登录链接</button>
+      </div>
+      <p class="auth-message" id="authMessage"></p>
+    </section>
+
+    <main class="layout app-shell hidden" id="appShell">
+      <section class="panel form-panel" aria-labelledby="formTitle">
+        <h2 id="formTitle">新增投递</h2>
+        <form id="applicationForm">
+          <input type="hidden" id="recordId" />
+
+          <label>
+            企业名称
+            <input id="company" type="text" placeholder="如：腾讯、字节跳动" required />
+          </label>
+
+          <label>
+            岗位名称
+            <input id="position" type="text" placeholder="如：前端开发工程师" required />
+          </label>
+
+          <label>
+            投递链接
+            <input id="link" type="url" placeholder="https://careers.example.com/job/123" />
+          </label>
+
+          <div class="two-columns">
+            <label>
+              投递日期
+              <input id="date" type="date" required />
+            </label>
+
+            <label>
+              当前状态
+              <select id="status" required>
+                <option value="已投递">已投递</option>
+                <option value="笔试">笔试</option>
+                <option value="一面">一面</option>
+                <option value="二面">二面</option>
+                <option value="HR面">HR面</option>
+                <option value="Offer">Offer</option>
+                <option value="已拒绝">已拒绝</option>
+                <option value="已结束">已结束</option>
+              </select>
+            </label>
+          </div>
+
+          <label>
+            备注
+            <textarea id="notes" rows="4" placeholder="记录内推人、笔试时间、面试反馈、薪资地点等"></textarea>
+          </label>
+
+          <div class="form-actions">
+            <button class="primary-action" type="submit">保存记录</button>
+            <button class="ghost-action" id="resetBtn" type="button">清空表单</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="content">
+        <section class="stats" aria-label="投递统计">
+          <article>
+            <span id="totalCount">0</span>
+            <p>总投递</p>
+          </article>
+          <article>
+            <span id="activeCount">0</span>
+            <p>流程中</p>
+          </article>
+          <article>
+            <span id="offerCount">0</span>
+            <p>Offer</p>
+          </article>
+          <article>
+            <span id="todayCount">0</span>
+            <p>今日新增</p>
+          </article>
+        </section>
+
+        <section class="toolbar" aria-label="筛选与搜索">
+          <input id="searchInput" type="search" placeholder="搜索企业、岗位或备注" />
+          <select id="statusFilter">
+            <option value="全部">全部状态</option>
+            <option value="已投递">已投递</option>
+            <option value="笔试">笔试</option>
+            <option value="一面">一面</option>
+            <option value="二面">二面</option>
+            <option value="HR面">HR面</option>
+            <option value="Offer">Offer</option>
+            <option value="已拒绝">已拒绝</option>
+            <option value="已结束">已结束</option>
+          </select>
+        </section>
+
+        <section class="table-panel" aria-labelledby="listTitle">
+          <div class="table-heading">
+            <h2 id="listTitle">投递记录</h2>
+            <p id="resultCount">暂无记录</p>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>企业</th>
+                  <th>岗位</th>
+                  <th>日期</th>
+                  <th>状态</th>
+                  <th>链接</th>
+                  <th>备注</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="recordsBody"></tbody>
+            </table>
+          </div>
+          <p class="empty-state" id="emptyState">还没有投递记录。先在左侧添加第一条吧。</p>
+        </section>
+      </section>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
