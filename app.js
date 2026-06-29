@@ -21,6 +21,7 @@ const logoutBtn = document.querySelector("#logoutBtn");
 const userEmail = document.querySelector("#userEmail");
 const authMessage = document.querySelector("#authMessage");
 const syncStatus = document.querySelector("#syncStatus");
+const submitBtn = form.querySelector(".primary-action");
 
 const totalCount = document.querySelector("#totalCount");
 const activeCount = document.querySelector("#activeCount");
@@ -28,15 +29,20 @@ const offerCount = document.querySelector("#offerCount");
 const todayCount = document.querySelector("#todayCount");
 
 const supabaseClient = supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.key);
+const requestTimeoutMs = 12000;
+const authPollMs = 3000;
 
 let currentUser = null;
 let records = [];
 let authPollTimer = null;
+let isSaving = false;
+let loadRequestId = 0;
 
 init();
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (isSaving) return;
   await saveRecord(mapFormPayload());
 });
 
@@ -93,14 +99,14 @@ async function init() {
 }
 
 async function getSession() {
-  const { data, error } = await supabaseClient.auth.getSession();
-  if (error) {
-    showAuthMessage(error.message, "error");
+  const result = await runWithTimeout(supabaseClient.auth.getSession(), "登录状态读取");
+  if (result.error) {
+    showAuthMessage(result.error, "error");
     setSyncStatus("登录状态读取失败", "error");
     return;
   }
 
-  currentUser = data.session?.user || null;
+  currentUser = result.data.session?.user || null;
   updateAuthView();
   if (currentUser) {
     await loadCloudRecords();
@@ -120,17 +126,20 @@ async function signInWithEmail() {
   loginBtn.disabled = true;
   showAuthMessage("正在发送登录链接...", "");
 
-  const { error } = await supabaseClient.auth.signInWithOtp({
-    email,
-    options: {
-      emailRedirectTo: window.location.href.split("#")[0],
-    },
-  });
+  const result = await runWithTimeout(
+    supabaseClient.auth.signInWithOtp({
+      email,
+      options: {
+        emailRedirectTo: window.location.href.split("#")[0],
+      },
+    }),
+    "登录邮件发送"
+  );
 
   loginBtn.disabled = false;
 
-  if (error) {
-    showAuthMessage(error.message, "error");
+  if (result.error) {
+    showAuthMessage(result.error, "error");
     return;
   }
 
@@ -163,7 +172,7 @@ function startAuthPolling() {
     }
 
     await getSession();
-  }, 3000);
+  }, authPollMs);
 }
 
 function stopAuthPolling() {
@@ -176,19 +185,25 @@ function stopAuthPolling() {
 async function loadCloudRecords() {
   if (!currentUser) return;
 
+  const requestId = ++loadRequestId;
   setSyncStatus("正在同步云端数据...");
-  const { data, error } = await supabaseClient
-    .from("applications")
-    .select("*")
-    .order("date", { ascending: false })
-    .order("created_at", { ascending: false });
+  const result = await runWithTimeout(
+    supabaseClient
+      .from("applications")
+      .select("*")
+      .order("date", { ascending: false })
+      .order("created_at", { ascending: false }),
+    "云端数据加载"
+  );
 
-  if (error) {
-    setSyncStatus(error.message, "error");
+  if (requestId !== loadRequestId) return;
+
+  if (result.error) {
+    setSyncStatus(result.error, "error");
     return;
   }
 
-  records = data.map(mapDbRecord);
+  records = result.data.map(mapDbRecord);
   render();
   setSyncStatus("云端数据已同步", "success");
 }
@@ -199,32 +214,50 @@ async function saveRecord(payload) {
     return;
   }
 
-  setSyncStatus("正在保存...");
+  setSavingState(true);
 
   if (recordId.value) {
-    const { error } = await supabaseClient
-      .from("applications")
-      .update(payload)
-      .eq("id", recordId.value);
+    const result = await runWithTimeout(
+      supabaseClient
+        .from("applications")
+        .update(payload)
+        .eq("id", recordId.value)
+        .select("*")
+        .single(),
+      "投递记录更新"
+    );
 
-    if (error) {
-      setSyncStatus(error.message, "error");
+    if (result.error) {
+      setSavingState(false, result.error, "error");
       return;
     }
+
+    records = records.map((item) => (item.id === result.data.id ? mapDbRecord(result.data) : item));
   } else {
-    const { error } = await supabaseClient.from("applications").insert({
-      ...payload,
-      user_id: currentUser.id,
-    });
+    const result = await runWithTimeout(
+      supabaseClient
+        .from("applications")
+        .insert({
+          ...payload,
+          user_id: currentUser.id,
+        })
+        .select("*")
+        .single(),
+      "投递记录保存"
+    );
 
-    if (error) {
-      setSyncStatus(error.message, "error");
+    if (result.error) {
+      setSavingState(false, result.error, "error");
       return;
     }
+
+    records = [mapDbRecord(result.data), ...records];
   }
 
   clearForm();
-  await loadCloudRecords();
+  render();
+  setSavingState(false, "保存成功，已写入云端", "success");
+  loadCloudRecords();
 }
 
 async function deleteCloudRecord(id) {
@@ -235,13 +268,19 @@ async function deleteCloudRecord(id) {
   if (!confirmed) return;
 
   setSyncStatus("正在删除...");
-  const { error } = await supabaseClient.from("applications").delete().eq("id", id);
-  if (error) {
-    setSyncStatus(error.message, "error");
+  const result = await runWithTimeout(
+    supabaseClient.from("applications").delete().eq("id", id),
+    "投递记录删除"
+  );
+  if (result.error) {
+    setSyncStatus(result.error, "error");
     return;
   }
 
-  await loadCloudRecords();
+  records = records.filter((item) => item.id !== id);
+  render();
+  setSyncStatus("删除成功，已同步云端", "success");
+  loadCloudRecords();
 }
 
 function mapDbRecord(row) {
@@ -287,7 +326,7 @@ function clearForm() {
   form.reset();
   recordId.value = "";
   date.valueAsDate = new Date();
-  form.querySelector(".primary-action").textContent = "保存记录";
+  submitBtn.textContent = "保存记录";
 }
 
 function editRecord(id) {
@@ -301,7 +340,7 @@ function editRecord(id) {
   date.value = record.date;
   status.value = record.status;
   notes.value = record.notes;
-  form.querySelector(".primary-action").textContent = "更新记录";
+  submitBtn.textContent = "更新记录";
   company.focus();
 }
 
@@ -408,9 +447,65 @@ function setSyncStatus(message, type = "") {
   syncStatus.className = `sync-status ${type}`.trim();
 }
 
+function setSavingState(saving, message = saving ? "正在保存..." : "云端数据已同步", type = "") {
+  isSaving = saving;
+  submitBtn.disabled = saving;
+  resetBtn.disabled = saving;
+  submitBtn.textContent = saving ? "保存中..." : recordId.value ? "更新记录" : "保存记录";
+  setSyncStatus(message, type);
+}
+
 function showAuthMessage(message, type) {
   authMessage.textContent = message;
   authMessage.className = `auth-message ${type}`.trim();
+}
+
+async function runWithTimeout(promise, action) {
+  let timeoutId;
+  const timeoutPromise = new Promise((resolve) => {
+    timeoutId = window.setTimeout(() => {
+      resolve({
+        data: null,
+        error: `${action}超时，请检查网络后重试。`,
+      });
+    }, requestTimeoutMs);
+  });
+
+  try {
+    const result = await Promise.race([promise, timeoutPromise]);
+    window.clearTimeout(timeoutId);
+    if (result?.error) {
+      return {
+        data: result.data || null,
+        error: normalizeError(result.error, action),
+      };
+    }
+
+    return {
+      data: result?.data ?? result,
+      error: null,
+    };
+  } catch (error) {
+    window.clearTimeout(timeoutId);
+    return {
+      data: null,
+      error: normalizeError(error, action),
+    };
+  }
+}
+
+function normalizeError(error, action) {
+  const message = typeof error === "string" ? error : error?.message || String(error);
+
+  if (message.includes("Failed to fetch") || message.includes("NetworkError")) {
+    return `${action}失败：网络无法连接 Supabase，请稍后重试。`;
+  }
+
+  if (message.includes("permission denied") || message.includes("row-level security")) {
+    return `${action}失败：数据库权限策略未通过，请确认已登录且 RLS SQL 已执行。`;
+  }
+
+  return `${action}失败：${message}`;
 }
 
 function toCsvCell(value) {
